@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>يلا 🫡</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: 'Arial', sans-serif; background: #f5f5f5; padding: 20px; text-align: center; }
+    .section { background: white; padding: 15px; margin: 20px auto; border-radius: 10px; width: 90%; max-width: 600px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+    input, button { margin: 5px; padding: 8px; border-radius: 5px; border: 1px solid #ccc; }
+    button { background-color: #00796b; color: white; cursor: pointer; }
+    canvas { margin-top: 20px; }
+    .summary { margin-top: 10px; font-weight: bold; }
+    .nav-buttons { display: flex; justify-content: center; gap: 10px; margin: 10px 0; }
+    .export-import { margin: 20px auto; max-width: 600px; background: white; padding: 15px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+    .hidden { display: none; }
+    h1 { color: #00796b; }
+  </style>
+</head>
+<body>
+  <h1>يلا 🫡</h1>
+  <p>قال تعالى: <strong>وَيَزِدْكُمْ قُوَّةً إِلَىٰ قُوَّتِكُمْ</strong></p>
+<p>قال رسول الله ﷺ: <em>المُؤْمِنُ الْقَوِيُّ خَيْرٌ وأَحَبُّ إِلَى اللَّهِ مِنَ الْمُؤْمِنِ الضَّعِيفِ</em></p>
+  <div id="container"></div>
+
+  <div class="export-import">
+    <button onclick="exportData()">📁 تصدير البيانات</button>
+    <input type="file" id="fileInput" class="hidden" accept=".json" />
+    <button onclick="document.getElementById('fileInput').click()">📂 استيراد البيانات</button>
+    <div id="importStatus" class="hidden"></div>
+  </div>
+
+<script>
+  const types = ['digi', 'dumb', 'push', 'crunch'];
+  const titles = {
+    digi: 'Digi-Flex',
+    dumb: 'Dumbbell',
+    push: 'Push-up',
+    crunch: 'Crunches'
+  };
+
+  const charts = {};
+  const currentMonths = { digi: null, dumb: null, push: null, crunch: null };
+
+  function getLocalDate(dateStr) {
+    const date = dateStr ? new Date(dateStr) : new Date();
+    return new Date(date.getTime() - (date.getTimezoneOffset() * 60000));
+  }
+
+  function createSections() {
+    const container = document.getElementById('container');
+    types.forEach(type => {
+      const sec = document.createElement('div');
+      sec.className = 'section';
+      sec.innerHTML = `
+        <h2>${titles[type]}</h2>
+        <input type="date" id="${type}Date" />
+        <input type="number" id="${type}Value" placeholder="قديش؟..." min="0" />
+        <button onclick="saveData('${type}')">💾 حفظ</button>
+        <div class="nav-buttons">
+          <button onclick="changeMonth('${type}', 1)">➡️ الشهر التالي</button>
+          <span id="${type}MonthLabel"></span>
+          <button onclick="changeMonth('${type}', -1)">⬅️ الشهر السابق</button>
+        </div>
+        <canvas id="${type}Chart"></canvas>
+        <div class="summary" id="${type}Summary"></div>
+        <div class="summary" id="${type}TotalOverall"></div>
+      `;
+      container.appendChild(sec);
+    });
+  }
+
+  function saveData(type) {
+    const dateInput = document.getElementById(`${type}Date`);
+    const valueInput = document.getElementById(`${type}Value`);
+    
+    if (!dateInput.value || !valueInput.value) {
+      alert("اسمع معلم ، نسيت تحط الرقم 🙂");
+      return;
+    }
+
+    const localDate = getLocalDate(dateInput.value);
+    const dateStr = localDate.toISOString().split('T')[0];
+    const value = parseInt(valueInput.value);
+    
+    if (isNaN(value) || value < 0) {
+      alert("القيمة يجب أن تكون رقماً صحيحاً موجباً!");
+      return;
+    }
+    
+    let data = JSON.parse(localStorage.getItem(type) || '{}');
+    data[dateStr] = value;
+    localStorage.setItem(type, JSON.stringify(data));
+    
+    currentMonths[type] = dateStr.substring(0, 7);
+    updateChart(type);
+    valueInput.value = '';
+  }
+
+  function updateChart(type) {
+    const rawData = JSON.parse(localStorage.getItem(type) || '{}');
+    const allDates = Object.keys(rawData).sort();
+    
+    if (allDates.length === 0) {
+      document.getElementById(`${type}Summary`).innerHTML = "لا توجد بيانات مسجلة بعد!";
+      document.getElementById(`${type}TotalOverall`).innerHTML = '';
+      document.getElementById(`${type}MonthLabel`).innerText = '';
+      const ctx = document.getElementById(`${type}Chart`).getContext('2d');
+      if (charts[type]) charts[type].destroy();
+      return;
+    }
+
+    if (!currentMonths[type]) {
+      const lastDate = allDates[allDates.length - 1];
+      currentMonths[type] = lastDate.substring(0, 7);
+    }
+
+    const [year, month] = currentMonths[type].split('-').map(Number);
+    document.getElementById(`${type}MonthLabel`).innerText = `${year} - ${month}`;
+
+    const monthStart = getLocalDate(`${year}-${month}-01`);
+    const monthEnd = getLocalDate(new Date(year, month, 0));
+
+    const monthData = {};
+    Object.keys(rawData).forEach(dateStr => {
+      const date = getLocalDate(dateStr);
+      if (date >= monthStart && date <= monthEnd) {
+        monthData[dateStr] = rawData[dateStr];
+      }
+    });
+
+    const labels = [];
+    const values = [];
+    
+    for (let d = new Date(monthStart); d <= monthEnd; d.setDate(d.getDate() + 1)) {
+      const key = getLocalDate(d).toISOString().split('T')[0];
+      labels.push(key.split('-')[2]);
+      values.push(monthData[key] || 0);
+    }
+
+    const ctx = document.getElementById(`${type}Chart`).getContext('2d');
+    if (charts[type]) charts[type].destroy();
+    
+    charts[type] = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'عدد التكرارات',
+          data: values,
+          borderColor: function(context) {
+            const value = context.dataset.data[context.dataIndex];
+            const maxValue = Math.max(...values.filter(v => !isNaN(v)));
+            if (value === 0) return '#000000';
+            const ratio = value / maxValue;
+            const green = Math.floor(50 + 205 * ratio);
+            return `rgb(0, ${green}, 0)`;
+          },
+          backgroundColor: 'rgba(0, 121, 107, 0.1)',
+          borderWidth: 2,
+          tension: 0.4,
+          fill: true,
+          pointBackgroundColor: function(context) {
+            const value = context.dataset.data[context.dataIndex];
+            const maxValue = Math.max(...values.filter(v => !isNaN(v)));
+            if (value === 0) return '#000000';
+            const ratio = value / maxValue;
+            const green = Math.floor(50 + 205 * ratio);
+            return `rgb(0, ${green}, 0)`;
+          },
+          pointRadius: 3,
+          pointHoverRadius: 5
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: {
+            display: false
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return `التكرارات: ${context.raw}`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              stepSize: 1
+            }
+          },
+          x: {
+            grid: {
+              display: false
+            }
+          }
+        },
+        elements: {
+          line: {
+            cubicInterpolationMode: 'monotone'
+          }
+        }
+      }
+    });
+
+    const now = getLocalDate();
+    now.setHours(0,0,0,0);
+    
+    let weekly = 0;
+    let totalMonthly = 0;
+    const dayOfWeek = now.getDay();
+    const sunday = new Date(now);
+    sunday.setDate(now.getDate() - dayOfWeek);
+    sunday.setHours(0,0,0,0);
+    
+    const saturday = new Date(sunday);
+    saturday.setDate(sunday.getDate() + 6);
+    saturday.setHours(23,59,59,999);
+
+    // حساب المجموع الأسبوعي والشهري بشكل صحيح
+    Object.entries(monthData).forEach(([dateStr, value]) => {
+      const date = getLocalDate(dateStr);
+      const numValue = parseInt(value) || 0;
+      
+      if (date >= sunday && date <= saturday) {
+        weekly += numValue;
+      }
+      totalMonthly += numValue;
+    });
+
+    let totalOverall = 0;
+    Object.values(rawData).forEach(v => totalOverall += (parseInt(v) || 0));
+    
+    // تحسين المقارنة مع اليوم السابق
+    const sortedDates = Object.keys(rawData).sort();
+    let comparisonMessage = 'سجّل أكثر من يوم لتقييم الأداء 👍';
+    
+    if (sortedDates.length > 1) {
+      const lastDate = sortedDates[sortedDates.length - 1];
+      const prevDate = sortedDates[sortedDates.length - 2];
+      const lastValue = parseInt(rawData[lastDate]) || 0;
+      const prevValue = parseInt(rawData[prevDate]) || 0;
+      
+      if (lastDate === getLocalDate().toISOString().split('T')[0]) {
+        comparisonMessage = lastValue > prevValue ? 'ايوه يزم 🔥 ' : 
+                         (lastValue < prevValue ? 'ضعييييف 🥴' : 'يعني زي مبارح 🙂‍↔️');
+      } else {
+        comparisonMessage = 'سجل بيانات اليوم لمقارنتها مع أمس';
+      }
+    }
+
+    document.getElementById(`${type}Summary`).innerHTML = `
+      <span style="color: #4caf50;">📆 أسبوعي: ${weekly}</span> |
+      <span style="color: #2196f3;">شهري: ${totalMonthly}</span><br>
+      <strong>${comparisonMessage}</strong>
+    `;
+
+    document.getElementById(`${type}TotalOverall`).innerHTML = `
+      <strong>الإجمالي الكلي: ${totalOverall}</strong>
+    `;
+  }
+
+  function changeMonth(type, direction) {
+    const [currentYear, currentMonth] = currentMonths[type].split('-').map(Number);
+    
+    let newYear = currentYear;
+    let newMonth = currentMonth + direction;
+    
+    if (newMonth > 12) {
+      newMonth = 1;
+      newYear++;
+    } else if (newMonth < 1) {
+      newMonth = 12;
+      newYear--;
+    }
+    
+    currentMonths[type] = `${newYear}-${String(newMonth).padStart(2, '0')}`;
+    updateChart(type);
+  }
+
+  function exportData() {
+    const data = {};
+    types.forEach(type => {
+      data[type] = JSON.parse(localStorage.getItem(type) || '{}');
+    });
+    
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `qowa-tracker-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    
+    alert('تم تصدير البيانات بنجاح!');
+  }
+
+  function importData(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const data = JSON.parse(e.target.result);
+        let imported = 0;
+        
+        types.forEach(type => {
+          if (data[type]) {
+            localStorage.setItem(type, JSON.stringify(data[type]));
+            imported++;
+          }
+        });
+        
+        if (imported > 0) {
+          document.getElementById('importStatus').textContent = `تم استيراد بيانات ${imported} من التمارين بنجاح!`;
+          document.getElementById('importStatus').classList.remove('hidden');
+          
+          types.forEach(type => {
+            if (data[type]) {
+              updateChart(type);
+            }
+          });
+          
+          setTimeout(() => {
+            document.getElementById('importStatus').classList.add('hidden');
+          }, 3000);
+        } else {
+          alert('لم يتم العثور على بيانات صالحة في الملف!');
+        }
+      } catch (error) {
+        alert('خطأ في قراءة الملف: ' + error.message);
+      }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  }
+
+  window.onload = function() {
+    createSections();
+    const today = getLocalDate().toISOString().split('T')[0];
+    
+    types.forEach(type => {
+      document.getElementById(`${type}Date`).value = today;
+      currentMonths[type] = today.substring(0, 7);
+      
+      document.getElementById(`${type}Date`).addEventListener('change', (e) => {
+        const localDate = getLocalDate(e.target.value);
+        const selectedMonth = localDate.toISOString().split('T')[0].substring(0, 7);
+        
+        if (currentMonths[type] !== selectedMonth) {
+          currentMonths[type] = selectedMonth;
+          updateChart(type);
+        }
+      });
+      
+      updateChart(type);
+    });
+    
+    document.getElementById('fileInput').addEventListener('change', importData);
+  };
+</script>
+</body>
+</html>
